@@ -32,6 +32,7 @@
 
             <div class="status-panel">
                 <h1 class="game-title" title="Toca dos veces para reiniciar la partida" aria-label="SUPER TRIKI. Toca dos veces para reiniciar la partida">SUPER TRIKI</h1>
+                <div class="online-badge" id="onlineBadge" hidden></div>
                 <div class="status-message" id="status-message">
                 </div>
             </div>
@@ -62,8 +63,43 @@
         <!-- Controles inferiores -->
         <footer class="controls-bar">
             <button id="btnReiniciar" class="btn btn-secondary" type="button" aria-label="Reiniciar partida" title="Reiniciar partida">🔄 Reiniciar Partida</button>
+            <button id="btnOnline" class="btn btn-online" type="button">🌐 Jugar Online</button>
             <button id="btnAmpliar" class="btn btn-primary">⛶ Ampliar Canvas</button>
         </footer>
+    </div>
+
+    <!-- Modal de Juego Online (WebRTC / PeerJS) -->
+    <div id="onlineModal" class="online-modal" hidden>
+        <div class="online-modal-card">
+            <div class="online-modal-header">
+                <h2>🌐 Modo Online (WiFi / Internet)</h2>
+                <button id="btnCerrarOnline" class="btn-close-modal" type="button" aria-label="Cerrar">✕</button>
+            </div>
+            <p class="online-modal-desc">Juega con otra persona en la misma red WiFi o por internet usando un código de sala.</p>
+
+            <div class="online-section">
+                <button id="btnCrearSala" class="btn btn-primary btn-full" type="button">➕ Crear Sala (Jugador 1 - Verde)</button>
+                <div id="roomCodeBox" class="room-code-box" hidden>
+                    <span class="room-code-label">Código de sala:</span>
+                    <strong id="roomCodeDisplay" class="room-code-value">TRIKI-0000</strong>
+                    <div class="room-code-actions">
+                        <button id="btnCopiarCodigo" class="btn btn-secondary btn-sm" type="button">📋 Copiar Código</button>
+                        <button id="btnCopiarEnlace" class="btn btn-secondary btn-sm" type="button">🔗 Copiar Enlace</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="online-divider"><span>o únete a una sala</span></div>
+
+            <div class="online-section online-join-row">
+                <input id="inputRoomCode" class="online-input" type="text" placeholder="Ej: TRIKI-A1B2" maxlength="12" autocomplete="off" />
+                <button id="btnUnirseSala" class="btn btn-secondary" type="button">Unirse (Jug. 2)</button>
+            </div>
+
+            <div id="onlineStatusText" class="online-status-text">Modo actual: Local (2 jugadores en este dispositivo)</div>
+
+            <button id="btnSalirOnline" class="btn btn-danger btn-full" type="button" hidden>🔌 Desconectar y volver a Modo Local</button>
+        </div>
     </div>
 
     <div id="fullscreen-prompt" class="fullscreen-prompt" role="status" aria-live="polite" hidden>
@@ -71,6 +107,7 @@
         <button id="btnFullscreen" class="btn btn-primary" type="button">Entrar a pantalla completa</button>
     </div>
 
+    <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
     <script src="../src/ts/drawCanvas.ts"></script>
 </body>
 </html>

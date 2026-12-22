@@ -23,6 +23,7 @@
   },
   "homepage": "https://github.com/jaestebang/Triki#readme",
   "dependencies": {
+    "peerjs": "^1.5.5",
     "typescript": "^4.6.4"
   },
   "devDependencies": {

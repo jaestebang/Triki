@@ -2,6 +2,7 @@ import { Player, Ficha } from './classes/Player';
 import { GameState } from './classes/GameState';
 import { BOXES, TRIKI_ARR } from './utility';
 import { sonVecinos, getVecinos } from './vecinos';
+import { OnlineManager, OnlineStatus, NetworkMessage, SerializedGameState } from './online/OnlineManager';
 
 // ─────────────────────────────────────────────
 // 1. CONFIGURACIÓN HIGH-DPI (Retina / HDPI)
@@ -40,6 +41,19 @@ const fichasJ2Elem   = document.querySelector<HTMLSpanElement>('#fichas-j2');
 const statusMessage  = document.querySelector<HTMLDivElement>('#status-message');
 const btnReiniciar   = document.querySelector<HTMLButtonElement>('#btnReiniciar');
 const btnAmpliar     = document.querySelector<HTMLButtonElement>('#btnAmpliar');
+const btnOnline      = document.querySelector<HTMLButtonElement>('#btnOnline');
+const onlineModal    = document.querySelector<HTMLDivElement>('#onlineModal');
+const btnCerrarOnline = document.querySelector<HTMLButtonElement>('#btnCerrarOnline');
+const btnCrearSala   = document.querySelector<HTMLButtonElement>('#btnCrearSala');
+const roomCodeBox    = document.querySelector<HTMLDivElement>('#roomCodeBox');
+const roomCodeDisplay = document.querySelector<HTMLElement>('#roomCodeDisplay');
+const btnCopiarCodigo = document.querySelector<HTMLButtonElement>('#btnCopiarCodigo');
+const btnCopiarEnlace = document.querySelector<HTMLButtonElement>('#btnCopiarEnlace');
+const inputRoomCode  = document.querySelector<HTMLInputElement>('#inputRoomCode');
+const btnUnirseSala  = document.querySelector<HTMLButtonElement>('#btnUnirseSala');
+const onlineStatusText = document.querySelector<HTMLDivElement>('#onlineStatusText');
+const btnSalirOnline = document.querySelector<HTMLButtonElement>('#btnSalirOnline');
+const onlineBadge    = document.querySelector<HTMLDivElement>('#onlineBadge');
 const gameTitle      = document.querySelector<HTMLHeadingElement>('.game-title');
 const fullscreenPrompt = document.querySelector<HTMLDivElement>('#fullscreen-prompt');
 const fullscreenPromptMessage = document.querySelector<HTMLParagraphElement>('#fullscreen-prompt-message');
@@ -492,6 +506,7 @@ const crearExplosionFicha = (x: number, y: number, colorTipo: 'verde' | 'amarill
     }
 
     state.markDirty();
+    saveStateToStorage();
 };
 
 /** Actualiza y dibuja todas las partículas y ondas activas */
@@ -648,6 +663,50 @@ const checkTriki = (j: Player): number => {
 // ─────────────────────────────────────────────
 
 /** Intenta eliminar una ficha del rival que ya haya jugado en el tablero */
+const ejecutarEliminacion = (fichaAEliminar: Ficha): void => {
+    const rival = state.getJugadorRival();
+    const casilla = fichaAEliminar.c;
+    const fx = fichaAEliminar.x;
+    const fy = fichaAEliminar.y;
+
+    // Dispara animación de mini explosión / destrucción
+    crearExplosionFicha(fx, fy, rival.colorNombre);
+
+    rival.deleteFicha(fichaAEliminar.id);
+    state.setCasillasVacias();
+    state.eliminacionesPendientes--;
+
+    // Regla: El juego finaliza cuando a un jugador le queden menos de 3 fichas
+    const finalizo = state.verificarFinDeJuego();
+
+    if (!finalizo) {
+        const fichasRivalesEnTablero = rival.fichas.filter(f => f.c !== null).length;
+        if (state.eliminacionesPendientes > 0 && fichasRivalesEnTablero > 0) {
+            state.modoEliminar = true;
+            state.mensaje = `💥 Ficha rival en casilla ${casilla} eliminada. Retira otra ficha (${state.eliminacionesPendientes} pendiente${state.eliminacionesPendientes === 1 ? '' : 's'}).`;
+        } else {
+            state.eliminacionesPendientes = 0;
+            state.modoEliminar = false;
+            state.mensaje = `💥 Ficha rival en casilla ${casilla} eliminada. Turno completado.`;
+            state.cambiarTurno();
+        }
+    } else {
+        if (resultadoTimeout !== undefined) {
+            window.clearTimeout(resultadoTimeout);
+        }
+        resultadoTimeout = window.setTimeout(() => {
+            resultadoTimeout = undefined;
+            if (state.juegoTerminado) {
+                state.mostrarResultado = true;
+                state.markDirty();
+            }
+        }, 700);
+    }
+
+    state.markDirty();
+    saveStateToStorage();
+};
+
 const intentarEliminarFichaRival = (m: { x: number; y: number }): boolean => {
     if (!state.modoEliminar) return false;
 
@@ -669,45 +728,12 @@ const intentarEliminarFichaRival = (m: { x: number; y: number }): boolean => {
     });
 
     if (fichaAEliminar) {
-        const casilla = (fichaAEliminar as Ficha).c;
-        const fx = (fichaAEliminar as Ficha).x;
-        const fy = (fichaAEliminar as Ficha).y;
-
-        // Dispara animación de mini explosión / destrucción
-        crearExplosionFicha(fx, fy, rival.colorNombre);
-
-        rival.deleteFicha((fichaAEliminar as Ficha).id);
-        state.setCasillasVacias();
-        state.eliminacionesPendientes--;
-
-        // Regla: El juego finaliza cuando a un jugador le queden menos de 3 fichas
-        const finalizo = state.verificarFinDeJuego();
-
-        if (!finalizo) {
-            const fichasRivalesEnTablero = rival.fichas.filter(f => f.c !== null).length;
-            if (state.eliminacionesPendientes > 0 && fichasRivalesEnTablero > 0) {
-                state.modoEliminar = true;
-                state.mensaje = `💥 Ficha rival en casilla ${casilla} eliminada. Retira otra ficha (${state.eliminacionesPendientes} pendiente${state.eliminacionesPendientes === 1 ? '' : 's'}).`;
-            } else {
-                state.eliminacionesPendientes = 0;
-                state.modoEliminar = false;
-                state.mensaje = `💥 Ficha rival en casilla ${casilla} eliminada. Turno completado.`;
-                state.cambiarTurno();
-            }
-        } else {
-            if (resultadoTimeout !== undefined) {
-                window.clearTimeout(resultadoTimeout);
-            }
-            resultadoTimeout = window.setTimeout(() => {
-                resultadoTimeout = undefined;
-                if (state.juegoTerminado) {
-                    state.mostrarResultado = true;
-                    state.markDirty();
-                }
-            }, 700);
+        const targetId = (fichaAEliminar as Ficha).id;
+        const jugadorActual = state.turnoActual as 1 | 2;
+        ejecutarEliminacion(fichaAEliminar);
+        if (onlineManager.isOnline()) {
+            onlineManager.send({ type: 'ELIMINATE', player: jugadorActual, targetFichaId: targetId });
         }
-
-        state.markDirty();
         return true;
     }
 
@@ -727,6 +753,13 @@ const onDown = (e: MouseEvent | TouchEvent): void => {
         state.mensaje = state.ganador
             ? `🏆 Partida finalizada. Ganador: ${state.ganador.nombre}. Haz clic en "Reiniciar Partida" para jugar otra vez.`
             : `🤝 Partida finalizada en empate. Haz clic en "Reiniciar Partida" para jugar otra vez.`;
+        state.markDirty();
+        return;
+    }
+
+    // En modo online, solo puede interactuar el jugador cuyo turno esté activo
+    if (!onlineManager.isMyTurn(state.turnoActual)) {
+        state.mensaje = `⏳ Esperando el turno del Jugador ${state.turnoActual}...`;
         state.markDirty();
         return;
     }
@@ -806,6 +839,7 @@ const onMove = (e: MouseEvent | TouchEvent): void => {
     state.fichaActiva.y = m.y;
 
     state.markDirty();
+    saveStateToStorage();
 };
 
 /** mouseup / touchend: soltar ficha, validar casilla y alternar turno */
@@ -871,41 +905,15 @@ const onUp = (e: MouseEvent | TouchEvent): void => {
         }
 
         // Snap al centro exacto de la casilla
-        ficha.x = casillaDestino.x;
-        ficha.y = casillaDestino.y;
-        ficha.xi = casillaDestino.x;
-        ficha.yi = casillaDestino.y;
-        ficha.c = casillaDestino.c;
-        if (casillaOrigen === null) {
-            jugador.registrarFichaColocada();
-        }
+        aplicarMovimiento(jugador, ficha, casillaDestino);
 
-        state.setCasillasVacias();
-
-        // Validar si logró un Triki
-        const nuevosTrikis = checkTriki(jugador);
-
-        if (nuevosTrikis > 0) {
-            const rival = state.getJugadorRival();
-            const fichasJugadasRival = rival.fichas.filter(f => f.c !== null);
-            state.eliminacionesPendientes = Math.min(nuevosTrikis, fichasJugadasRival.length);
-
-            // Obtiene el último triki registrado
-            const ultimoTriki = state.historialTrikis[state.historialTrikis.length - 1];
-            const comboStr = ultimoTriki ? `[${ultimoTriki.casillas.join(' - ')}]` : '';
-
-            if (state.eliminacionesPendientes > 0) {
-                state.modoEliminar = true;
-                const cantidad = state.eliminacionesPendientes;
-                state.mensaje = `🎉 ¡SUPER TRIKI ${comboStr} de ${jugador.nombre}! Se formaron ${nuevosTrikis} triki${nuevosTrikis === 1 ? '' : 's'}. Retira ${cantidad} ficha${cantidad === 1 ? '' : 's'} rival${cantidad === 1 ? '' : 'es'} del tablero.`;
-            } else {
-                state.modoEliminar = false;
-                state.mensaje = `🎉 ¡SUPER TRIKI ${comboStr} de ${jugador.nombre}! (${jugador.totalTrikis} triki${jugador.totalTrikis > 1 ? 's' : ''}). Combinación cerrada.`;
-                state.cambiarTurno();
-            }
-        } else {
-            // Pasa el turno al otro jugador
-            state.cambiarTurno();
+        if (onlineManager.isOnline()) {
+            onlineManager.send({
+                type: 'MOVE',
+                player: jugador.codigo as 1 | 2,
+                fichaId: ficha.id,
+                targetBoxId: casillaDestino.c
+            });
         }
     } else {
         // Regresa a su posición original si no cayó en casilla válida
@@ -920,29 +928,269 @@ const onUp = (e: MouseEvent | TouchEvent): void => {
     state.arrastrar = false;
 
     state.markDirty();
+    saveStateToStorage();
+};
+
+/** Aplica un movimiento válido (local o recibido por red) */
+const aplicarMovimiento = (jugador: Player, ficha: Ficha, casillaDestino: typeof BOXES[0]): void => {
+    const casillaOrigen = ficha.c;
+    ficha.x = casillaDestino.x;
+    ficha.y = casillaDestino.y;
+    ficha.xi = casillaDestino.x;
+    ficha.yi = casillaDestino.y;
+    ficha.c = casillaDestino.c;
+    if (casillaOrigen === null) {
+        jugador.registrarFichaColocada();
+    }
+
+    state.setCasillasVacias();
+
+    // Validar si logró un Triki
+    const nuevosTrikis = checkTriki(jugador);
+
+    if (nuevosTrikis > 0) {
+        const rival = state.getJugadorRival();
+        const fichasJugadasRival = rival.fichas.filter(f => f.c !== null);
+        state.eliminacionesPendientes = Math.min(nuevosTrikis, fichasJugadasRival.length);
+
+        const ultimoTriki = state.historialTrikis[state.historialTrikis.length - 1];
+        const comboStr = ultimoTriki ? `[${ultimoTriki.casillas.join(' - ')}]` : '';
+
+        if (state.eliminacionesPendientes > 0) {
+            state.modoEliminar = true;
+            const cantidad = state.eliminacionesPendientes;
+            state.mensaje = `🎉 ¡SUPER TRIKI ${comboStr} de ${jugador.nombre}! Se formaron ${nuevosTrikis} triki${nuevosTrikis === 1 ? '' : 's'}. Retira ${cantidad} ficha${cantidad === 1 ? '' : 's'} rival${cantidad === 1 ? '' : 'es'} del tablero.`;
+        } else {
+            state.modoEliminar = false;
+            state.mensaje = `🎉 ¡SUPER TRIKI ${comboStr} de ${jugador.nombre}! (${jugador.totalTrikis} triki${jugador.totalTrikis > 1 ? 's' : ''}). Combinación cerrada.`;
+            state.cambiarTurno();
+        }
+    } else {
+        state.cambiarTurno();
+    }
+    state.markDirty();
+    saveStateToStorage();
 };
 
 /** dblclick: soporte adicional para eliminar con doble clic */
 const onDblClick = (e: MouseEvent): void => {
+    if (!onlineManager.isMyTurn(state.turnoActual)) return;
     const m = toCanvasCoords(tableroCanvas, e);
     intentarEliminarFichaRival(m);
 };
 
 // ─────────────────────────────────────────────
-// 9. CONTROLES DE LA INTERFAZ
+// 9. CONTROLES DE LA INTERFAZ Y MODO ONLINE
 // ─────────────────────────────────────────────
 
-const reiniciarPartida = (): void => {
+const reiniciarPartida = (emitRemote: boolean | Event = true): void => {
     if (resultadoTimeout !== undefined) {
         window.clearTimeout(resultadoTimeout);
         resultadoTimeout = undefined;
     }
     state.reiniciarJuego();
     actualizarHUD();
+    if (emitRemote !== false && onlineManager.isOnline()) {
+        onlineManager.send({ type: 'RESTART' });
+    }
 };
 
 if (btnReiniciar) {
-    btnReiniciar.addEventListener('click', reiniciarPartida);
+    btnReiniciar.addEventListener('click', () => reiniciarPartida(true));
+}
+
+const STORAGE_SESSION_KEY = 'triki_online_session';
+const STORAGE_STATE_KEY   = 'triki_game_state';
+
+const serializeGameState = (): SerializedGameState => ({
+    turnoActual: state.turnoActual,
+    modoEliminar: state.modoEliminar,
+    eliminacionesPendientes: state.eliminacionesPendientes,
+    trikisRealizadosGlobal: [...state.trikisRealizadosGlobal],
+    historialTrikis: state.historialTrikis.map(h => ({ ...h, casillas: [...h.casillas] })),
+    juegoTerminado: state.juegoTerminado,
+    mensaje: state.mensaje,
+    j1: {
+        fichas: state.j1.fichas.map(f => ({ id: f.id, x: f.x, y: f.y, xi: f.xi, yi: f.yi, c: f.c })),
+        fichasColocadas: (state.j1 as any).fichasColocadas ?? state.j1.fichasEnTablero.length,
+        trikis: [...state.j1.trikis],
+    },
+    j2: {
+        fichas: state.j2.fichas.map(f => ({ id: f.id, x: f.x, y: f.y, xi: f.xi, yi: f.yi, c: f.c })),
+        fichasColocadas: (state.j2 as any).fichasColocadas ?? state.j2.fichasEnTablero.length,
+        trikis: [...state.j2.trikis],
+    },
+});
+
+const restoreGameState = (saved: SerializedGameState): void => {
+    state.reiniciarJuego();
+    state.turnoActual = saved.turnoActual;
+    state.modoEliminar = saved.modoEliminar;
+    state.eliminacionesPendientes = saved.eliminacionesPendientes;
+    state.trikisRealizadosGlobal = [...saved.trikisRealizadosGlobal];
+    state.historialTrikis = saved.historialTrikis.map(h => ({ ...h, casillas: [...h.casillas] }));
+    state.juegoTerminado = saved.juegoTerminado;
+    state.mensaje = saved.mensaje;
+
+    const applyPlayer = (player: Player, data: SerializedGameState['j1']) => {
+        const byId = new Map(data.fichas.map(f => [f.id, f]));
+        player.fichas = player.fichas.filter(f => byId.has(f.id));
+        player.fichas.forEach(f => {
+            const s = byId.get(f.id)!;
+            f.x = s.x; f.y = s.y; f.xi = s.xi; f.yi = s.yi; f.c = s.c;
+        });
+        (player as any).fichasColocadas = data.fichasColocadas;
+        player.trikis = [...data.trikis];
+    };
+
+    applyPlayer(state.j1, saved.j1);
+    applyPlayer(state.j2, saved.j2);
+    state.setCasillasVacias();
+    state.verificarFinDeJuego();
+    if (state.juegoTerminado) state.mostrarResultado = true;
+    state.markDirty();
+    actualizarHUD();
+};
+
+const saveStateToStorage = (): void => {
+    try {
+        sessionStorage.setItem(STORAGE_STATE_KEY, JSON.stringify(serializeGameState()));
+    } catch { /* ignore storage quota errors */ }
+};
+
+const clearOnlineStorage = (): void => {
+    sessionStorage.removeItem(STORAGE_SESSION_KEY);
+    sessionStorage.removeItem(STORAGE_STATE_KEY);
+};
+
+const handleOnlineStatus = (status: OnlineStatus, message?: string): void => {
+    if (onlineStatusText && message) {
+        onlineStatusText.textContent = message;
+    }
+    if (status === 'waiting') {
+        if (roomCodeBox) roomCodeBox.hidden = false;
+        if (roomCodeDisplay) roomCodeDisplay.textContent = onlineManager.roomId;
+        if (btnSalirOnline) btnSalirOnline.hidden = false;
+        if (onlineBadge) {
+            onlineBadge.hidden = false;
+            onlineBadge.textContent = `🟡 Sala ${onlineManager.roomId} · Esperando Jug. 2...`;
+        }
+        sessionStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify({ roomId: onlineManager.roomId, localPlayer: 1 }));
+    } else if (status === 'connecting') {
+        if (roomCodeBox) roomCodeBox.hidden = true;
+        if (btnSalirOnline) btnSalirOnline.hidden = false;
+        if (onlineBadge) {
+            onlineBadge.hidden = false;
+            onlineBadge.textContent = `🟡 Conectando a ${onlineManager.roomId}...`;
+        }
+    } else if (status === 'connected') {
+        if (onlineModal) onlineModal.hidden = true;
+        if (btnSalirOnline) btnSalirOnline.hidden = false;
+        sessionStorage.setItem(STORAGE_SESSION_KEY, JSON.stringify({ roomId: onlineManager.roomId, localPlayer: onlineManager.localPlayer }));
+        if (onlineBadge) {
+            onlineBadge.hidden = false;
+            onlineBadge.textContent = `🟢 Online · Tú: Jug. ${onlineManager.localPlayer}`;
+        }
+        // El Host (Jug. 1) envía el estado actual al Jugador 2 para sincronizar (útil si alguno recargó)
+        if (onlineManager.localPlayer === 1) {
+            onlineManager.send({ type: 'SYNC_STATE', state: serializeGameState() });
+        }
+    } else if (status === 'disconnected') {
+        if (roomCodeBox) roomCodeBox.hidden = true;
+        if (btnSalirOnline) btnSalirOnline.hidden = true;
+        if (onlineBadge) onlineBadge.hidden = true;
+        if (onlineStatusText && !message) {
+            onlineStatusText.textContent = 'Modo actual: Local (2 jugadores en este dispositivo)';
+        }
+    }
+};
+
+const handleOnlineMessage = (msg: NetworkMessage): void => {
+    if (msg.type === 'MOVE') {
+        const jugador = msg.player === 1 ? state.j1 : state.j2;
+        const ficha = jugador.fichas.find(f => f.id === msg.fichaId);
+        const casilla = BOXES.find(b => b.c === msg.targetBoxId);
+        if (ficha && casilla) {
+            aplicarMovimiento(jugador, ficha, casilla);
+            saveStateToStorage();
+        }
+    } else if (msg.type === 'ELIMINATE') {
+        const rival = state.getJugadorRival();
+        const ficha = rival.fichas.find(f => f.id === msg.targetFichaId);
+        if (ficha) {
+            ejecutarEliminacion(ficha);
+            saveStateToStorage();
+        }
+    } else if (msg.type === 'RESTART') {
+        reiniciarPartida(false);
+        saveStateToStorage();
+    } else if (msg.type === 'SYNC_STATE') {
+        restoreGameState(msg.state);
+        saveStateToStorage();
+    }
+};
+
+const onlineManager = new OnlineManager(handleOnlineStatus, handleOnlineMessage);
+
+window.addEventListener('beforeunload', () => {
+    onlineManager.destroyPeerOnly();
+});
+
+if (btnOnline && onlineModal) {
+    btnOnline.addEventListener('click', () => { onlineModal.hidden = false; });
+}
+if (btnCerrarOnline && onlineModal) {
+    btnCerrarOnline.addEventListener('click', () => { onlineModal.hidden = true; });
+}
+if (btnCrearSala) {
+    btnCrearSala.addEventListener('click', () => onlineManager.createRoom());
+}
+if (btnUnirseSala && inputRoomCode) {
+    btnUnirseSala.addEventListener('click', () => onlineManager.joinRoom(inputRoomCode.value));
+}
+if (btnSalirOnline) {
+    btnSalirOnline.addEventListener('click', () => {
+        clearOnlineStorage();
+        onlineManager.disconnect();
+    });
+}
+if (btnCopiarCodigo) {
+    btnCopiarCodigo.addEventListener('click', () => {
+        navigator.clipboard?.writeText(onlineManager.roomId);
+        if (onlineStatusText) onlineStatusText.textContent = `Código ${onlineManager.roomId} copiado al portapapeles.`;
+    });
+}
+if (btnCopiarEnlace) {
+    btnCopiarEnlace.addEventListener('click', () => {
+        const url = `${window.location.origin}${window.location.pathname}?room=${onlineManager.roomId}`;
+        navigator.clipboard?.writeText(url);
+        if (onlineStatusText) onlineStatusText.textContent = 'Enlace de invitación copiado al portapapeles.';
+    });
+}
+
+// Restaurar sesión online y estado si se recargó la página, o auto-unirse por ?room=
+const savedSessionRaw = sessionStorage.getItem(STORAGE_SESSION_KEY);
+const savedStateRaw   = sessionStorage.getItem(STORAGE_STATE_KEY);
+const urlRoom = new URLSearchParams(window.location.search).get('room');
+
+if (savedSessionRaw) {
+    try {
+        const session = JSON.parse(savedSessionRaw) as { roomId: string; localPlayer: 1 | 2 };
+        if (savedStateRaw) {
+            restoreGameState(JSON.parse(savedStateRaw) as SerializedGameState);
+        }
+        if (session.localPlayer === 1) {
+            onlineManager.createRoom(session.roomId);
+        } else {
+            onlineManager.joinRoom(session.roomId);
+        }
+    } catch {
+        clearOnlineStorage();
+    }
+} else if (urlRoom && onlineModal && inputRoomCode) {
+    onlineModal.hidden = false;
+    inputRoomCode.value = urlRoom.toUpperCase();
+    onlineManager.joinRoom(urlRoom);
 }
 
 let landscapeFullscreenAttempted = false;
